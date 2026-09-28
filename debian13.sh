@@ -212,7 +212,11 @@ pkg_setup()
     sudo sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /mnt/etc/ssh/sshd_config
 
     sudo mkdir -p /mnt/root/.ssh
-    echo 'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIKmQWMU5h3/B5VoaEey62/ixGffTT2HCJJR3NSwDN3NSAAAAD3NzaDpmeHVlLXl1Ymk1Yw== my_ssh_pub' | sudo tee -a /mnt/root/.ssh/authorized_keys
+    cat << 'EOF' | sudo tee -a /mnt/root/.ssh/authorized_keys
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDrSNGz05WFjBafBQMRk9GeM7vxYFLkgK6jsEFbpnD2luy2naSExoQtzFt1kW3WWAJp7FOgEGoJxPO2dKZS9e9IZKZfYD+wtI5yHIvdJgl6PZ0ZXOML2qsXxGsZiozs1+WadkRfpn9fIfUNrMGonvu5QtNn37GxQHPY3pIj9QP9fh2IcewljmcwsY79V3EBJnTs83q4XPnoRdYCFbizNzkWLng0X1eiUHhkpSoYHnmwiwDg+EgVjCsqvLUa+wqSt4pPDjCt+j800TiAdM2o0CxfDXh+8h0MVpwIx9U/Fd8TtaxKYDHEyW6329jcbZg0NWyneWEaUQWlQkUcHEekLSXqVv7Oqet5mNcfMN5qtfymuEjH/K0ucLKCVxvprMHVMAntgVgNAssZzDC6kySW59B3ZjHUultk7vseR5nK35nnMrRjLTXcK6Vsz0fReJ/VWge8Wbz+0W3Xz7mPBDnIzjhnCt/3BI+DcnejM3Q36xR5DSb0/BFcb1OqqoEdVJCMHv4YZ1MkDn3TsDQdn29bluu7TK17mnoe4LTb+pcfAwuwvQwUQ/QSvGzgmb1I/9XzgilHEx4oR3DjwRPelT4PZuKkwyt+JL/LdXZcBw4Ye8QfTpTNkFcJ06PVOVrsKphfokKVS5cUe3UUWt8mEn2+dw1IETHUavEdBrTY3stQ0ArrFw== yax@Edward.local
+sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIKmQWMU5h3/B5VoaEey62/ixGffTT2HCJJR3NSwDN3NSAAAAD3NzaDpmeHVlLXl1Ymk1Yw== ssh:fxue-yubi5c
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVSFdHeV6eU+df0sFZWIc83ili5BoJ1OESGYks0sKLE fxue@testpi4
+EOF
     sudo chmod 700 /mnt/root/.ssh
     sudo chmod 600 /mnt/root/.ssh/authorized_keys
 
