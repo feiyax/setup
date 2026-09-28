@@ -1,6 +1,29 @@
 #!/bin/bash
 set -exo pipefail
 
+export RELEASE="trixie"
+export EFISIZE=512MiB
+export SWAPSIZE=64GiB
+export BOOTSIZE=1GiB
+export ROOTSIZE=3600GiB
+export MACHINE_NAME="whatever"
+export USERNAME="whatever"
+export TMPSIZE=16g
+export ZFS_POOL_NAME="rpool"
+export LUKS_ZPOOL_NAME="luks-zpool"
+export LUKS_SWAP_NAME="luks-swap"
+export GRUB_NAME="debian-mt"
+export DROPBEAR_PORT=10022
+export OSUUID=$(dd if=/dev/urandom bs=1 count=100 2>/dev/null | tr -dc 'a-z0-9' | cut -c-6)
+export ZFS_ROOT_DATASET_NAME="ROOT_${OSUUID}"
+export ZFS_ROOT_DATASET="${ZFS_POOL_NAME}/${ZFS_ROOT_DATASET_NAME}"
+
+SSH_AUTHORIZED_KEYS=(
+    'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDrSNGz05WFjBafBQMRk9GeM7vxYFLkgK6jsEFbpnD2luy2naSExoQtzFt1kW3WWAJp7FOgEGoJxPO2dKZS9e9IZKZfYD+wtI5yHIvdJgl6PZ0ZXOML2qsXxGsZiozs1+WadkRfpn9fIfUNrMGonvu5QtNn37GxQHPY3pIj9QP9fh2IcewljmcwsY79V3EBJnTs83q4XPnoRdYCFbizNzkWLng0X1eiUHhkpSoYHnmwiwDg+EgVjCsqvLUa+wqSt4pPDjCt+j800TiAdM2o0CxfDXh+8h0MVpwIx9U/Fd8TtaxKYDHEyW6329jcbZg0NWyneWEaUQWlQkUcHEekLSXqVv7Oqet5mNcfMN5qtfymuEjH/K0ucLKCVxvprMHVMAntgVgNAssZzDC6kySW59B3ZjHUultk7vseR5nK35nnMrRjLTXcK6Vsz0fReJ/VWge8Wbz+0W3Xz7mPBDnIzjhnCt/3BI+DcnejM3Q36xR5DSb0/BFcb1OqqoEdVJCMHv4YZ1MkDn3TsDQdn29bluu7TK17mnoe4LTb+pcfAwuwvQwUQ/QSvGzgmb1I/9XzgilHEx4oR3DjwRPelT4PZuKkwyt+JL/LdXZcBw4Ye8QfTpTNkFcJ06PVOVrsKphfokKVS5cUe3UUWt8mEn2+dw1IETHUavEdBrTY3stQ0ArrFw== yax@Edward.local'
+    'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIKmQWMU5h3/B5VoaEey62/ixGffTT2HCJJR3NSwDN3NSAAAAD3NzaDpmeHVlLXl1Ymk1Yw== ssh:fxue-yubi5c'
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVSFdHeV6eU+df0sFZWIc83ili5BoJ1OESGYks0sKLE fxue@testpi4'
+)
+
 if [ "$#" -ne 1 ]; then
     echo "usage: $0 DISK" >&2
     exit 1
@@ -27,17 +50,6 @@ if echo "$DISK" | grep -q '[0-9]$' ; then
 else
     export DISKPARTITION="${DISK}"
 fi
-
-export RELEASE="trixie"
-export EFISIZE=512MiB
-export SWAPSIZE=64GiB
-export BOOTSIZE=1GiB
-export ROOTSIZE=3600GiB
-export HOSTNAME="whatever"
-export USERNAME="whatever"
-export TMPSIZE=16g
-export OSUUID=$(dd if=/dev/urandom bs=1 count=100 2>/dev/null | tr -dc 'a-z0-9' | cut -c-6)
-
 
 prepare_host()
 {
@@ -83,7 +95,7 @@ format_disk() {
     sudo mkfs.ext4 -L "boot" "${DISKPARTITION}3" <<< yes
 
     sudo cryptsetup luksFormat --type luks2 --sector-size 4096 --iter-time 2000 "${DISKPARTITION}4"
-    sudo cryptsetup open --allow-discards "${DISKPARTITION}4" luks-zpool
+    sudo cryptsetup open --allow-discards "${DISKPARTITION}4" "$LUKS_ZPOOL_NAME"
 
     sudo zpool create \
         -o ashift=14 \
@@ -94,27 +106,27 @@ format_disk() {
         -O normalization=formD \
         -O relatime=on -O atime=off \
         -O canmount=off -O mountpoint=/ -R /mnt \
-        rpool /dev/mapper/luks-zpool
+        "$ZFS_POOL_NAME" "/dev/mapper/${LUKS_ZPOOL_NAME}"
 
     sudo zfs create -o canmount=on -o mountpoint=/ \
-        rpool/ROOT_$OSUUID
-    sudo zpool set bootfs=rpool/ROOT_$OSUUID rpool
+        "$ZFS_ROOT_DATASET"
+    sudo zpool set bootfs="$ZFS_ROOT_DATASET" "$ZFS_POOL_NAME"
 
-    sudo zfs create rpool/ROOT_$OSUUID/var
-    sudo zfs create rpool/ROOT_$OSUUID/var/log
-    sudo zfs create rpool/ROOT_$OSUUID/var/lib
-    sudo zfs create rpool/ROOT_$OSUUID/var/lib/libvirt
-    sudo zfs create rpool/ROOT_$OSUUID/var/lib/docker
-    sudo zfs create rpool/ROOT_$OSUUID/var/lib/apt
-    sudo zfs create rpool/ROOT_$OSUUID/var/lib/dpkg
+    sudo zfs create "${ZFS_ROOT_DATASET}/var"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/log"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/lib"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/lib/libvirt"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/lib/docker"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/lib/apt"
+    sudo zfs create "${ZFS_ROOT_DATASET}/var/lib/dpkg"
 
 
     # grub's zfs probe script pukes when etc and usr are not in the same datasets
-    # sudo zfs create rpool/ROOT_$OSUUID/usr
-    # sudo zfs create rpool/ROOT_$OSUUID/etc
+    # sudo zfs create "${ZFS_ROOT_DATASET}/usr"
+    # sudo zfs create "${ZFS_ROOT_DATASET}/etc"
 
-    sudo zfs create rpool/ROOT_$OSUUID/home
-    sudo zfs create rpool/ROOT_$OSUUID/opt
+    sudo zfs create "${ZFS_ROOT_DATASET}/home"
+    sudo zfs create "${ZFS_ROOT_DATASET}/opt"
 }
 
 uuid()
@@ -151,7 +163,7 @@ fstab_setup()
     echo "UUID=$(uuid ${DISKPARTITION}3)    /boot       ext4    defaults,noatime,discard 0 0"
     echo "UUID=$(uuid ${DISKPARTITION}1)    /boot/efi   vfat    defaults,umask=0077 0 0"
     echo "tmpfs                             /tmp        tmpfs   rw,nodev,nosuid,size=${TMPSIZE} 0 0"
-    echo "/dev/mapper/luks-swap             none        swap    defaults 0 0"
+    echo "/dev/mapper/${LUKS_SWAP_NAME}             none        swap    defaults 0 0"
 }
 
 crypttab_setup()
@@ -162,15 +174,15 @@ crypttab_setup()
         return 1
     fi
 
-    echo "luks-zpool     UUID=$(uuid ${DISKPARTITION}4) none            luks,discard,initramfs,tries=0"
-    echo "luks-swap      PARTUUID=$swap_partuuid /dev/urandom    swap,plain,offset=1024,cipher=aes-xts-plain64,size=512"
+    echo "$LUKS_ZPOOL_NAME     UUID=$(uuid ${DISKPARTITION}4) none            luks,discard,initramfs,tries=0"
+    echo "$LUKS_SWAP_NAME      PARTUUID=$swap_partuuid /dev/urandom    swap,plain,offset=1024,cipher=aes-xts-plain64,size=512"
 }
 
 chroot_setup()
 {
-    echo "$HOSTNAME" | sudo tee /mnt/etc/hostname
+    echo "$MACHINE_NAME" | sudo tee /mnt/etc/hostname
 
-    printf "\n127.0.1.1       $HOSTNAME\n" | sudo tee -a /mnt/etc/hosts
+    printf "\n127.0.1.1       $MACHINE_NAME\n" | sudo tee -a /mnt/etc/hosts
 
     sudo mkdir -p /mnt/etc/apt/sources.list.d
     cat << EOF | sudo tee /mnt/etc/apt/sources.list.d/debian.sources
@@ -212,11 +224,7 @@ pkg_setup()
     sudo sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /mnt/etc/ssh/sshd_config
 
     sudo mkdir -p /mnt/root/.ssh
-    cat << 'EOF' | sudo tee -a /mnt/root/.ssh/authorized_keys
-ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDrSNGz05WFjBafBQMRk9GeM7vxYFLkgK6jsEFbpnD2luy2naSExoQtzFt1kW3WWAJp7FOgEGoJxPO2dKZS9e9IZKZfYD+wtI5yHIvdJgl6PZ0ZXOML2qsXxGsZiozs1+WadkRfpn9fIfUNrMGonvu5QtNn37GxQHPY3pIj9QP9fh2IcewljmcwsY79V3EBJnTs83q4XPnoRdYCFbizNzkWLng0X1eiUHhkpSoYHnmwiwDg+EgVjCsqvLUa+wqSt4pPDjCt+j800TiAdM2o0CxfDXh+8h0MVpwIx9U/Fd8TtaxKYDHEyW6329jcbZg0NWyneWEaUQWlQkUcHEekLSXqVv7Oqet5mNcfMN5qtfymuEjH/K0ucLKCVxvprMHVMAntgVgNAssZzDC6kySW59B3ZjHUultk7vseR5nK35nnMrRjLTXcK6Vsz0fReJ/VWge8Wbz+0W3Xz7mPBDnIzjhnCt/3BI+DcnejM3Q36xR5DSb0/BFcb1OqqoEdVJCMHv4YZ1MkDn3TsDQdn29bluu7TK17mnoe4LTb+pcfAwuwvQwUQ/QSvGzgmb1I/9XzgilHEx4oR3DjwRPelT4PZuKkwyt+JL/LdXZcBw4Ye8QfTpTNkFcJ06PVOVrsKphfokKVS5cUe3UUWt8mEn2+dw1IETHUavEdBrTY3stQ0ArrFw== yax@Edward.local
-sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIKmQWMU5h3/B5VoaEey62/ixGffTT2HCJJR3NSwDN3NSAAAAD3NzaDpmeHVlLXl1Ymk1Yw== ssh:fxue-yubi5c
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVSFdHeV6eU+df0sFZWIc83ili5BoJ1OESGYks0sKLE fxue@testpi4
-EOF
+    printf '%s\n' "${SSH_AUTHORIZED_KEYS[@]}" | sudo tee -a /mnt/root/.ssh/authorized_keys
     sudo chmod 700 /mnt/root/.ssh
     sudo chmod 600 /mnt/root/.ssh/authorized_keys
 
@@ -251,7 +259,7 @@ menuentry "Debian ZFS force import entry for first boot" {
 EOF
 
     sudo sed "s|MY_BOOT_FS_UUID|$(uuid ${DISKPARTITION}3)|g" -i /mnt/etc/grub.d/40_custom
-    sudo sed "s|MY_ZFS_ROOT_DATASET|rpool/ROOT_${OSUUID}|g" -i /mnt/etc/grub.d/40_custom
+    sudo sed "s|MY_ZFS_ROOT_DATASET|${ZFS_ROOT_DATASET}|g" -i /mnt/etc/grub.d/40_custom
 
 }
 
@@ -264,7 +272,7 @@ boot_setup()
 
     sudo mkdir -p /mnt/etc/dropbear/initramfs
     sudo cp /mnt/root/.ssh/authorized_keys /mnt/etc/dropbear/initramfs/authorized_keys
-    echo 'DROPBEAR_OPTIONS="-I 180 -j -k -p 10022 -s -c cryptroot-unlock"' | sudo tee -a /mnt/etc/dropbear/initramfs/dropbear.conf
+    echo "DROPBEAR_OPTIONS=\"-I 180 -j -k -p ${DROPBEAR_PORT} -s -c cryptroot-unlock\"" | sudo tee -a /mnt/etc/dropbear/initramfs/dropbear.conf
 
     sudo sed 's|^GRUB_CMDLINE_LINUX_DEFAULT.*$|GRUB_CMDLINE_LINUX_DEFAULT="console=tty1 console=ttyS0,115200n8 loglevel=7 rootdelay=10"|g' -i /mnt/etc/default/grub
     echo 'GRUB_GFXMODE=640x480' | sudo tee -a /mnt/etc/default/grub
@@ -282,7 +290,7 @@ boot_setup()
         update-initramfs -u -k all && \
         update-grub && \
         grub-install --target=x86_64-efi --efi-directory=/boot/efi \
-            --bootloader-id=debian-mt --recheck --no-floppy "
+            --bootloader-id=$GRUB_NAME --recheck --no-floppy "
 }
 
 check_boot()
@@ -347,7 +355,7 @@ cleanup()
     sudo umount -R /mnt/proc
     sudo umount -R /mnt/sys
     sudo zfs unmount -a
-    sudo zpool export -f rpool
+    sudo zpool export -f "$ZFS_POOL_NAME"
 }
 
 prepare_host
