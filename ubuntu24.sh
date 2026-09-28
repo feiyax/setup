@@ -5,7 +5,8 @@ export RELEASE="noble"
 export EFISIZE=512MiB
 export SWAPSIZE=64GiB
 export BOOTSIZE=1GiB
-export ROOTSIZE=3600GiB
+# Leave empty to use all remaining disk space.
+export ROOTSIZE=""
 export MACHINE_NAME="whatever"
 export USERNAME="whatever"
 export TMPSIZE=16g
@@ -55,7 +56,11 @@ partition_disk() {
     sudo sgdisk -n "1:1MiB:+${EFISIZE}" -t1:EF00 $DISK   # EFI System Partition
     sudo sgdisk -n "2::+${SWAPSIZE}" $DISK      # swap
     sudo sgdisk -n "3::+${BOOTSIZE}" $DISK      # boot
-    sudo sgdisk -n "4::+${ROOTSIZE}" $DISK                 # root
+    if [ -n "${ROOTSIZE:-}" ]; then
+        sudo sgdisk -n "4::+${ROOTSIZE}" "$DISK"          # root
+    else
+        sudo sgdisk -n "4::0" "$DISK"                    # root, remaining space
+    fi
     sudo sgdisk --print "$DISK"
 
     sudo partprobe "$DISK"
